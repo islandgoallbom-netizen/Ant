@@ -1,0 +1,74 @@
+name: Build Bong Mod PRX
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare workspace and extract mod archive
+        run: |
+          set -e
+          mkdir -p work/project
+
+          ZIP_PATH=""
+          for candidate in "the_bong_mod.zip" "the bong mod.zip"; do
+            if [ -f "$candidate" ]; then
+              ZIP_PATH="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$ZIP_PATH" ]; then
+            unzip -qo "$ZIP_PATH" -d work/project
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang make git unzip
+
+      - name: Run tools helper and build
+        env:
+          OO_PS4_TOOLCHAIN: /opt/ps4/OpenOrbis-PS4-Toolchain
+          GOLDHEN_SDK: /opt/ps4/GoldHEN_Plugins_SDK
+        run: |
+          set -e
+          HELPER_SCRIPT="$(find work/project -maxdepth 5 -path "*/tools/prepare_and_build.sh" | head -n 1 || true)"
+
+          if [ -z "$HELPER_SCRIPT" ]; then
+            HELPER_SCRIPT="$(find . -maxdepth 5 -path "*/tools/prepare_and_build.sh" | head -n 1 || true)"
+          fi
+
+          if [ -z "$HELPER_SCRIPT" ]; then
+            echo "tools/prepare_and_build.sh not found"
+            exit 1
+          fi
+
+          chmod +x "$HELPER_SCRIPT"
+          TOOLS_DIR="$(dirname "$HELPER_SCRIPT")"
+          [ -f "$TOOLS_DIR/env.sh" ] && chmod +x "$TOOLS_DIR/env.sh"
+          [ -f "$TOOLS_DIR/check_files.sh" ] && chmod +x "$TOOLS_DIR/check_files.sh"
+
+          bash "$HELPER_SCRIPT"
+
+      - name: Collect build outputs
+        if: always()
+        run: |
+          mkdir -p dist
+          find work/project . -maxdepth 6 \( -name "*.prx" -o -name "*.sprx" -o -name "*.elf" \) -exec cp -f {} dist/ \; 2>/dev/null || true
+          ls -la dist || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bong-mod-build
+          path: dist/
